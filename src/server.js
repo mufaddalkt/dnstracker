@@ -8,7 +8,11 @@ import { createDatabase } from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
+const candidatePublicDirs = [
+  path.resolve(__dirname, '..', 'public'),
+  path.resolve(process.cwd(), 'public'),
+];
+const PUBLIC_DIR = candidatePublicDirs.find((d) => fs.existsSync(d)) || candidatePublicDirs[0];
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -70,30 +74,40 @@ async function readJsonBody(req, maxBytes = 1024 * 64) {
   }
 }
 
-function serveStatic(reqPath, res) {
-  const cleanPath = reqPath === '/' ? '/index.html' : reqPath;
-  const resolved = path.resolve(PUBLIC_DIR, `.${cleanPath}`);
+async function serveStatic(reqPath, res) {
+  const normalizedReqPath = !reqPath || reqPath === '/' ? '/index.html' : reqPath;
+  const resolved = path.resolve(PUBLIC_DIR, `.${normalizedReqPath}`);
   if (!resolved.startsWith(PUBLIC_DIR)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
   }
 
-  fs.readFile(resolved, (err, content) => {
-    if (err) {
-      if (err.code === 'ENOENT') {
-        res.writeHead(404);
-        res.end('Not found');
-      } else {
-        res.writeHead(500);
-        res.end('Internal server error');
-      }
-      return;
-    }
+  try {
+    const content = await fs.promises.readFile(resolved);
     const ext = path.extname(resolved).toLowerCase();
     res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
     res.end(content);
-  });
+  } catch (err) {
+    if (err.code === 'ENOENT') {
+      // Fallback to index.html for unknown non-asset GET paths
+      if (!path.extname(normalizedReqPath)) {
+        try {
+          const indexHtml = await fs.promises.readFile(path.join(PUBLIC_DIR, 'index.html'));
+          res.writeHead(200, { 'Content-Type': MIME_TYPES['.html'] });
+          res.end(indexHtml);
+          return;
+        } catch {
+          // Fall through to 404
+        }
+      }
+      res.writeHead(404);
+      res.end('Not found');
+    } else {
+      res.writeHead(500);
+      res.end('Internal server error');
+    }
+  }
 }
 
 export function createApp({
@@ -173,7 +187,11 @@ export function createApp({
 
   async function handleRequest(req, res) {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    const pathname = urlObj.pathname;
+    const rawPathParam = urlObj.searchParams.get('__path');
+    const rawPathname = rawPathParam !== null
+      ? (rawPathParam.startsWith('/') ? rawPathParam : `/${rawPathParam}`)
+      : urlObj.pathname;
+    const pathname = rawPathname.length > 1 ? rawPathname.replace(/\/+$/, '') : rawPathname;
     const method = req.method || 'GET';
 
     try {
@@ -373,7 +391,7 @@ export function createApp({
 
       // Static frontend
       if (method === 'GET' && !pathname.startsWith('/api/')) {
-        serveStatic(pathname, res);
+        await serveStatic(pathname, res);
         return;
       }
 

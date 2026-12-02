@@ -100,7 +100,7 @@ Common examples:
 
 ## Deploying to Vercel
 
-This repo includes [vercel.json](vercel.json) (`"outputDirectory": "public"` + `/api/(.*)` rewrite) and [api/index.js](api/index.js) so the UI and API run on Vercel Serverless Functions (Node.js 24.x):
+This repo includes [vercel.json](vercel.json) (bundling `public/**` into [api/index.js](api/index.js) and routing all UI + `/api/*` requests through it) so the app runs cleanly on Vercel Serverless Functions:
 
 1. In Vercel **Project Settings -> Build & Development Settings**, keep **Framework Preset** set to **Other** and leave **Build Command** empty.
 2. **Important caveats on Vercel**:

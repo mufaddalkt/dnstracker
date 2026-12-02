@@ -136,21 +136,40 @@ test('Vercel serverless handler handles pre-parsed req.body and /api/cron/tick',
   function makeMockRes() {
     let statusCode = 200;
     let body = '';
+    let headers = {};
     return {
-      writeHead(code) {
+      writeHead(code, hdrs = {}) {
         statusCode = code;
+        headers = hdrs;
       },
       end(chunk) {
-        body += chunk || '';
+        body += chunk ? chunk.toString('utf8') : '';
       },
       read() {
-        return { statusCode, json: JSON.parse(body) };
+        return {
+          statusCode,
+          headers,
+          text: body,
+          get json() {
+            return JSON.parse(body);
+          },
+        };
       },
     };
   }
 
+  const resHtml = makeMockRes();
+  await vercelHandler({ method: 'GET', url: '/api/index.js?__path=/', headers: { host: 'example.vercel.app' } }, resHtml);
+  assert.equal(resHtml.read().statusCode, 200);
+  assert.match(resHtml.read().text, /DNS &amp; Live Website Tracker/);
+
+  const resCss = makeMockRes();
+  await vercelHandler({ method: 'GET', url: '/api/index.js?__path=/styles.css', headers: { host: 'example.vercel.app' } }, resCss);
+  assert.equal(resCss.read().statusCode, 200);
+  assert.match(resCss.read().headers['Content-Type'], /text\/css/);
+
   const res1 = makeMockRes();
-  await vercelHandler({ method: 'GET', url: '/api/health', headers: { host: 'example.vercel.app' } }, res1);
+  await vercelHandler({ method: 'GET', url: '/api/index.js?__path=/api/health', headers: { host: 'example.vercel.app' } }, res1);
   assert.equal(res1.read().statusCode, 200);
   assert.equal(res1.read().json.ok, true);
 
@@ -158,7 +177,7 @@ test('Vercel serverless handler handles pre-parsed req.body and /api/cron/tick',
   await vercelHandler(
     {
       method: 'POST',
-      url: '/api/cron/validate',
+      url: '/api/index.js?__path=/api/cron/validate',
       headers: { host: 'example.vercel.app' },
       body: { cronExpr: '*/10 * * * *' },
     },
@@ -168,7 +187,7 @@ test('Vercel serverless handler handles pre-parsed req.body and /api/cron/tick',
   assert.equal(res2.read().json.valid, true);
 
   const res3 = makeMockRes();
-  await vercelHandler({ method: 'GET', url: '/api/cron/tick', headers: { host: 'example.vercel.app' } }, res3);
+  await vercelHandler({ method: 'GET', url: '/api/index.js?__path=/api/cron/tick', headers: { host: 'example.vercel.app' } }, res3);
   assert.equal(res3.read().statusCode, 200);
   assert.equal(res3.read().json.ok, true);
 });

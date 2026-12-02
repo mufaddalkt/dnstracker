@@ -590,13 +590,16 @@ export async function fetchRdapInfo(domain, { timeoutMs = 4000 } = {}) {
 /**
  * Runs a full inspection: live website check, DNS records, and RDAP registration info.
  */
-export async function inspectTarget(rawInput, { dkimSelector = '', includeRdap = true, timeoutMs = 8000 } = {}) {
+export async function inspectTarget(rawInput, { dkimSelector = '', includeRdap = true, timeoutMs } = {}) {
+  const defaultTimeout = process.env.VERCEL ? 5000 : 8000;
+  const effectiveTimeout = timeoutMs ?? defaultTimeout;
+  const rdapTimeout = process.env.VERCEL ? 2500 : 4000;
   const target = normalizeTarget(rawInput);
 
   const [website, dnsRecords, rdap] = await Promise.all([
-    checkWebsiteLive(target, { timeoutMs }),
-    fetchDnsRecords(target.hostname, target.domain, { dkimSelector, timeoutMs: Math.min(timeoutMs, 5000) }),
-    includeRdap ? fetchRdapInfo(target.domain, { timeoutMs: 4000 }) : Promise.resolve({ available: false, skipped: true }),
+    checkWebsiteLive(target, { timeoutMs: effectiveTimeout }),
+    fetchDnsRecords(target.hostname, target.domain, { dkimSelector, timeoutMs: Math.min(effectiveTimeout, 4000) }),
+    includeRdap ? fetchRdapInfo(target.domain, { timeoutMs: rdapTimeout }) : Promise.resolve({ available: false, skipped: true }),
   ]);
 
   return {

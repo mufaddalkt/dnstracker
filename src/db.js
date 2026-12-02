@@ -1,6 +1,17 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+
+const require = createRequire(import.meta.url);
+
+function loadSqliteClass() {
+  try {
+    const mod = require('node:sqlite');
+    return mod?.DatabaseSync || null;
+  } catch {
+    return null;
+  }
+}
 
 export function getDefaultDbPath() {
   if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
@@ -9,7 +20,188 @@ export function getDefaultDbPath() {
   return path.join(process.cwd(), 'data', 'dns-tracker.db');
 }
 
+function createJsonFallbackStore(filePath) {
+  const isMemory = !filePath || filePath === ':memory:';
+  const jsonPath = isMemory ? null : `${filePath}.json`;
+  let state = {
+    seq: { monitors: 0, checks: 0, logs: 0 },
+    monitors: [],
+    checkResults: [],
+    cronLogs: [],
+  };
+
+  if (jsonPath) {
+    try {
+      if (fs.existsSync(jsonPath)) {
+        const parsed = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+        if (parsed && Array.isArray(parsed.monitors)) {
+          state = parsed;
+        }
+      }
+    } catch {
+      // Ignore corrupt or unreadable cache in /tmp
+    }
+  }
+
+  function persist() {
+    if (!jsonPath) return;
+    try {
+      fs.mkdirSync(path.dirname(jsonPath), { recursive: true });
+      fs.writeFileSync(jsonPath, JSON.stringify(state));
+    } catch {
+      // Best-effort persistence on serverless /tmp
+    }
+  }
+
+  return {
+    raw: null,
+    close() {},
+
+    listMonitors() {
+      return [...state.monitors]
+        .sort((a, b) => b.id - a.id)
+        .map((m) => {
+          const latest = [...state.checkResults]
+            .filter((c) => c.monitor_id === m.id)
+            .sort((a, b) => b.id - a.id)[0] || null;
+          return {
+            ...m,
+            latest_result: latest ? latest.result : null,
+            latest_changes: latest ? latest.changes : [],
+          };
+        });
+    },
+
+    getMonitor(id) {
+      const m = state.monitors.find((x) => x.id === id);
+      return m ? { ...m } : null;
+    },
+
+    createMonitor({ target, domain, url, dkimSelector = '', cronExpr, enabled = true, nextRunAt }) {
+      const now = new Date().toISOString();
+      const id = ++state.seq.monitors;
+      const monitor = {
+        id,
+        target,
+        domain,
+        url,
+        dkim_selector: dkimSelector,
+        cron_expr: cronExpr,
+        enabled: Boolean(enabled),
+        created_at: now,
+        updated_at: now,
+        last_run_at: null,
+        next_run_at: nextRunAt || null,
+        last_is_live: null,
+        last_status_code: null,
+        last_latency_ms: null,
+      };
+      state.monitors.push(monitor);
+      persist();
+      return { ...monitor };
+    },
+
+    updateMonitor(id, { cronExpr, enabled, dkimSelector, nextRunAt }) {
+      const m = state.monitors.find((x) => x.id === id);
+      if (!m) return null;
+      if (cronExpr !== undefined) m.cron_expr = cronExpr;
+      if (enabled !== undefined) m.enabled = Boolean(enabled);
+      if (dkimSelector !== undefined) m.dkim_selector = dkimSelector;
+      if (nextRunAt !== undefined) m.next_run_at = nextRunAt;
+      m.updated_at = new Date().toISOString();
+      persist();
+      return { ...m };
+    },
+
+    deleteMonitor(id) {
+      const before = state.monitors.length;
+      state.monitors = state.monitors.filter((m) => m.id !== id);
+      state.checkResults = state.checkResults.filter((c) => c.monitor_id !== id);
+      state.cronLogs = state.cronLogs.filter((l) => l.monitor_id !== id);
+      persist();
+      return state.monitors.length < before;
+    },
+
+    getLatestCheckForMonitor(monitorId) {
+      const row = [...state.checkResults]
+        .filter((c) => c.monitor_id === monitorId)
+        .sort((a, b) => b.id - a.id)[0];
+      return row ? { ...row } : null;
+    },
+
+    saveCheckResult({ monitorId = null, domain, url, triggerType, inspection, changes = [], nextRunAt = null }) {
+      const id = ++state.seq.checks;
+      const isLive = Boolean(inspection.website?.isLive);
+      const statusCode = inspection.website?.statusCode ?? null;
+      const latencyMs = inspection.website?.latencyMs ?? null;
+      const checkedAt = inspection.checkedAt || new Date().toISOString();
+
+      state.checkResults.push({
+        id,
+        monitor_id: monitorId,
+        domain,
+        url,
+        trigger_type: triggerType,
+        checked_at: checkedAt,
+        is_live: isLive,
+        status_code: statusCode,
+        latency_ms: latencyMs,
+        result: inspection,
+        changes,
+      });
+
+      if (monitorId !== null) {
+        const m = state.monitors.find((x) => x.id === monitorId);
+        if (m) {
+          m.last_run_at = checkedAt;
+          if (nextRunAt !== null && nextRunAt !== undefined) m.next_run_at = nextRunAt;
+          m.last_is_live = isLive;
+          m.last_status_code = statusCode;
+          m.last_latency_ms = latencyMs;
+          m.updated_at = checkedAt;
+        }
+      }
+      persist();
+      return id;
+    },
+
+    getMonitorHistory(monitorId, limit = 25) {
+      return [...state.checkResults]
+        .filter((c) => c.monitor_id === monitorId)
+        .sort((a, b) => b.id - a.id)
+        .slice(0, limit);
+    },
+
+    addCronLog({ monitorId, domain, cronExpr, triggerType = 'cron', startedAt, finishedAt, status, isLive, changesCount, message }) {
+      const id = ++state.seq.logs;
+      state.cronLogs.push({
+        id,
+        monitor_id: monitorId,
+        domain,
+        cron_expr: cronExpr,
+        trigger_type: triggerType,
+        started_at: startedAt,
+        finished_at: finishedAt,
+        status,
+        is_live: isLive === null || isLive === undefined ? null : Boolean(isLive),
+        changes_count: changesCount,
+        message,
+      });
+      persist();
+    },
+
+    listCronLogs(limit = 50) {
+      return [...state.cronLogs].sort((a, b) => b.id - a.id).slice(0, limit);
+    },
+  };
+}
+
 export function createDatabase(dbPath = getDefaultDbPath()) {
+  const DatabaseSync = loadSqliteClass();
+  if (!DatabaseSync) {
+    return createJsonFallbackStore(dbPath);
+  }
+
   let db;
   try {
     if (dbPath !== ':memory:') {
@@ -17,8 +209,13 @@ export function createDatabase(dbPath = getDefaultDbPath()) {
     }
     db = new DatabaseSync(dbPath);
   } catch {
-    db = new DatabaseSync(':memory:');
+    try {
+      db = new DatabaseSync(':memory:');
+    } catch {
+      return createJsonFallbackStore(dbPath);
+    }
   }
+
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
