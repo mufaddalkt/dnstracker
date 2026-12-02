@@ -96,3 +96,13 @@ Common examples:
 - `GET /api/monitors/:id/history` — View historical snapshots and DNS/live change diffs
 - `POST /api/cron/validate` — Validate a cron expression and preview the next 5 run timestamps
 - `GET /api/cron/logs` — View recent cron execution logs
+- `GET` / `POST /api/cron/tick` — Trigger due monitors on demand (supports `CRON_SECRET` Bearer auth and `?force=1`)
+
+## Deploying to Vercel
+
+This repo includes [vercel.json](vercel.json) (`"outputDirectory": "public"` + `/api/(.*)` rewrite) and [api/index.js](api/index.js) so the UI and API run on Vercel Serverless Functions (Node.js 24.x):
+
+1. In Vercel **Project Settings -> Build & Development Settings**, keep **Framework Preset** set to **Other** and leave **Build Command** empty.
+2. **Important caveats on Vercel**:
+   - **Ephemeral Storage**: Vercel serverless containers do not have persistent disk storage; SQLite falls back to `/tmp/dns-tracker.db` per container instance. Instant lookups (`/api/inspect`) always work, while long-term monitor history persists best when hosted on a persistent Node.js server (`node src/server.js`).
+   - **10-Minute Cron on Vercel**: Vercel Hobby accounts restrict `vercel.json` `"crons"` to once per day, so `"crons"` is omitted to avoid Hobby deployment failures. To trigger checks every 10 minutes on Vercel, call `GET https://<your-app>.vercel.app/api/cron/tick` from a scheduler (e.g. GitHub Actions, cron-job.org, or Vercel Pro Cron), optionally setting `CRON_SECRET` in Vercel Environment Variables.

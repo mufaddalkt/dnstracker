@@ -49,9 +49,13 @@ async function refreshHealth() {
   try {
     const health = await api('/api/health');
     const el = document.getElementById('scheduler-status-text');
-    el.textContent = health.schedulerRunning
-      ? `Scheduler Active · ${health.activeMonitors} / ${health.totalMonitors} monitors`
-      : 'Scheduler Stopped';
+    if (health.schedulerRunning) {
+      el.textContent = `Scheduler Active · ${health.activeMonitors} / ${health.totalMonitors} monitors`;
+    } else if (health.environment === 'vercel-serverless') {
+      el.textContent = `Serverless Ready · ${health.activeMonitors} / ${health.totalMonitors} monitors`;
+    } else {
+      el.textContent = 'Scheduler Stopped';
+    }
     document.getElementById('monitors-count').textContent = String(health.totalMonitors);
   } catch {
     document.getElementById('scheduler-status-text').textContent = 'Server unreachable';

@@ -29,6 +29,29 @@ function sendJson(res, statusCode, payload) {
 }
 
 async function readJsonBody(req, maxBytes = 1024 * 64) {
+  if (req.body !== undefined) {
+    if (typeof req.body === 'string') {
+      if (!req.body.trim()) return {};
+      try {
+        return JSON.parse(req.body);
+      } catch {
+        throw Object.assign(new Error('Invalid JSON payload'), { statusCode: 400 });
+      }
+    }
+    if (Buffer.isBuffer(req.body)) {
+      const raw = req.body.toString('utf8').trim();
+      if (!raw) return {};
+      try {
+        return JSON.parse(raw);
+      } catch {
+        throw Object.assign(new Error('Invalid JSON payload'), { statusCode: 400 });
+      }
+    }
+    if (typeof req.body === 'object' && req.body !== null) {
+      return req.body;
+    }
+  }
+
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
@@ -148,7 +171,7 @@ export function createApp({
     scheduler.start();
   }
 
-  const server = http.createServer(async (req, res) => {
+  async function handleRequest(req, res) {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = urlObj.pathname;
     const method = req.method || 'GET';
@@ -159,11 +182,48 @@ export function createApp({
         const monitors = db.listMonitors();
         sendJson(res, 200, {
           ok: true,
+          environment: process.env.VERCEL ? 'vercel-serverless' : 'node-server',
           uptimeSeconds: Math.round(process.uptime()),
           schedulerRunning: Boolean(scheduler.timer),
           activeMonitors: monitors.filter((m) => m.enabled).length,
           totalMonitors: monitors.length,
           serverTime: new Date().toISOString(),
+        });
+        return;
+      }
+
+      // Serverless / external cron trigger: runs due enabled monitors (or all enabled if ?force=1)
+      if ((method === 'GET' || method === 'POST') && pathname === '/api/cron/tick') {
+        if (process.env.CRON_SECRET) {
+          const auth = req.headers.authorization || '';
+          if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
+            sendJson(res, 401, { error: 'Unauthorized cron trigger' });
+            return;
+          }
+        }
+
+        const force = urlObj.searchParams.get('force') === '1';
+        const now = new Date();
+        const monitors = db.listMonitors().filter((m) => m.enabled);
+        const due = monitors.filter((m) => (
+          force || !m.next_run_at || new Date(m.next_run_at).getTime() <= now.getTime()
+        ));
+
+        const results = [];
+        for (const monitor of due) {
+          try {
+            const check = await executeMonitorCheck(monitor, 'cron', now);
+            results.push({ id: monitor.id, domain: monitor.domain, ok: true, isLive: check.inspection.website.isLive });
+          } catch (err) {
+            results.push({ id: monitor.id, domain: monitor.domain, ok: false, error: err.message });
+          }
+        }
+
+        sendJson(res, 200, {
+          ok: true,
+          checkedAt: now.toISOString(),
+          triggeredCount: results.length,
+          results,
         });
         return;
       }
@@ -322,10 +382,13 @@ export function createApp({
       const code = err.statusCode || (err.message?.includes('Invalid') || err.message?.includes('Expected 5') ? 400 : 500);
       sendJson(res, code, { error: err.message || 'Internal server error' });
     }
-  });
+  }
+
+  const server = http.createServer(handleRequest);
 
   return {
     server,
+    handleRequest,
     db,
     scheduler,
     executeMonitorCheck,

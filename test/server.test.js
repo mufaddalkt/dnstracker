@@ -129,3 +129,46 @@ test('HTTP API supports inspect, cron validation, monitor lifecycle, diff detect
     await app.close();
   }
 });
+
+test('Vercel serverless handler handles pre-parsed req.body and /api/cron/tick', async () => {
+  const { default: vercelHandler } = await import('../api/index.js');
+
+  function makeMockRes() {
+    let statusCode = 200;
+    let body = '';
+    return {
+      writeHead(code) {
+        statusCode = code;
+      },
+      end(chunk) {
+        body += chunk || '';
+      },
+      read() {
+        return { statusCode, json: JSON.parse(body) };
+      },
+    };
+  }
+
+  const res1 = makeMockRes();
+  await vercelHandler({ method: 'GET', url: '/api/health', headers: { host: 'example.vercel.app' } }, res1);
+  assert.equal(res1.read().statusCode, 200);
+  assert.equal(res1.read().json.ok, true);
+
+  const res2 = makeMockRes();
+  await vercelHandler(
+    {
+      method: 'POST',
+      url: '/api/cron/validate',
+      headers: { host: 'example.vercel.app' },
+      body: { cronExpr: '*/10 * * * *' },
+    },
+    res2,
+  );
+  assert.equal(res2.read().statusCode, 200);
+  assert.equal(res2.read().json.valid, true);
+
+  const res3 = makeMockRes();
+  await vercelHandler({ method: 'GET', url: '/api/cron/tick', headers: { host: 'example.vercel.app' } }, res3);
+  assert.equal(res3.read().statusCode, 200);
+  assert.equal(res3.read().json.ok, true);
+});

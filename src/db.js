@@ -2,12 +2,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export function createDatabase(dbPath = path.join(process.cwd(), 'data', 'dns-tracker.db')) {
-  if (dbPath !== ':memory:') {
-    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+export function getDefaultDbPath() {
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return '/tmp/dns-tracker.db';
   }
+  return path.join(process.cwd(), 'data', 'dns-tracker.db');
+}
 
-  const db = new DatabaseSync(dbPath);
+export function createDatabase(dbPath = getDefaultDbPath()) {
+  let db;
+  try {
+    if (dbPath !== ':memory:') {
+      fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    }
+    db = new DatabaseSync(dbPath);
+  } catch {
+    db = new DatabaseSync(':memory:');
+  }
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
