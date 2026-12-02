@@ -1,0 +1,11 @@
+{
+  "name": "dns-live-tracker",
+  "version": "1.0.0",
+  "description": "Website live status checker, full DNS & email authentication (MX, SPF, DMARC, DKIM) inspector, and built-in cron scheduler.",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  }
+}

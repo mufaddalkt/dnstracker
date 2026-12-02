@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DNS &amp; Website Live Tracker</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">DNS</div>
+        <div>
+          <h1>DNS &amp; Live Website Tracker</h1>
+          <p class="subtitle">Live HTTP/TLS probe, MX / SPF / DMARC / DKIM &amp; full zone records, with built-in cron monitoring</p>
+        </div>
+      </div>
+      <div class="scheduler-pill" id="scheduler-status">
+        <span class="dot"></span>
+        <span id="scheduler-status-text">Checking scheduler…</span>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="Primary navigation">
+      <button class="tab active" data-tab="inspector">Instant Inspector</button>
+      <button class="tab" data-tab="monitors">Cron Monitors <span class="badge" id="monitors-count">0</span></button>
+      <button class="tab" data-tab="cron-guide">Cron Jobs &amp; Logs</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: INSTANT INSPECTOR -->
+    <section id="tab-inspector" class="tab-panel active">
+      <div class="card search-card">
+        <form id="inspect-form" class="inspect-form">
+          <div class="field-group grow">
+            <label for="inspect-target">Website URL or Domain</label>
+            <input
+              id="inspect-target"
+              type="text"
+              placeholder="e.g. github.com or https://example.com"
+              required
+              autocomplete="off"
+            />
+          </div>
+          <div class="field-group selector-field">
+            <label for="inspect-dkim">Custom DKIM Selector (optional)</label>
+            <input
+              id="inspect-dkim"
+              type="text"
+              placeholder="e.g. google, s1"
+              autocomplete="off"
+            />
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn primary" id="inspect-btn">Check Live &amp; DNS</button>
+          </div>
+        </form>
+        <div class="quick-examples">
+          <span>Try:</span>
+          <button type="button" class="chip example-btn" data-target="github.com">github.com</button>
+          <button type="button" class="chip example-btn" data-target="cloudflare.com">cloudflare.com</button>
+          <button type="button" class="chip example-btn" data-target="google.com">google.com</button>
+        </div>
+      </div>
+
+      <div id="inspect-error" class="alert error hidden"></div>
+      <div id="inspect-loading" class="loading-bar hidden">
+        <div class="spinner"></div>
+        <span>Probing HTTP/TLS, querying MX, SPF, DMARC, DKIM, A/AAAA/NS/SOA/CAA/PTR, and RDAP…</span>
+      </div>
+
+      <div id="inspect-results" class="hidden">
+        <div class="results-toolbar">
+          <div>
+            <h2 id="res-title">—</h2>
+            <span class="muted" id="res-meta">—</span>
+          </div>
+          <button type="button" class="btn secondary" id="add-from-result-btn">+ Schedule Cron Monitor</button>
+        </div>
+
+        <div class="grid two-col">
+          <!-- Website Live Status -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Website Live Status</h3>
+              <span class="pill" id="res-live-pill">—</span>
+            </div>
+            <dl class="kv-list" id="res-live-details"></dl>
+          </div>
+
+          <!-- TLS / SSL Certificate -->
+          <div class="card">
+            <div class="card-header">
+              <h3>SSL / TLS Certificate</h3>
+              <span class="pill" id="res-tls-pill">—</span>
+            </div>
+            <dl class="kv-list" id="res-tls-details"></dl>
+          </div>
+        </div>
+
+        <h3 class="section-heading">Email &amp; Authentication Records</h3>
+        <div class="grid two-col">
+          <!-- MX -->
+          <div class="card">
+            <div class="card-header">
+              <h3>MX Records (Mail Exchangers)</h3>
+              <span class="pill" id="res-mx-pill">—</span>
+            </div>
+            <div id="res-mx-body"></div>
+          </div>
+
+          <!-- SPF -->
+          <div class="card">
+            <div class="card-header">
+              <h3>SPF (Sender Policy Framework)</h3>
+              <span class="pill" id="res-spf-pill">—</span>
+            </div>
+            <div id="res-spf-body"></div>
+          </div>
+
+          <!-- DMARC -->
+          <div class="card">
+            <div class="card-header">
+              <h3>DMARC Policy</h3>
+              <span class="pill" id="res-dmarc-pill">—</span>
+            </div>
+            <div id="res-dmarc-body"></div>
+          </div>
+
+          <!-- DKIM -->
+          <div class="card">
+            <div class="card-header">
+              <h3>DKIM Selectors</h3>
+              <span class="pill" id="res-dkim-pill">—</span>
+            </div>
+            <div id="res-dkim-body"></div>
+          </div>
+        </div>
+
+        <h3 class="section-heading">Additional Domain DNS Records &amp; Registration</h3>
+        <div class="grid two-col">
+          <div class="card">
+            <div class="card-header">
+              <h3>A, AAAA, CNAME &amp; PTR (Reverse DNS)</h3>
+            </div>
+            <div id="res-address-body"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>NS, SOA &amp; CAA Records</h3>
+            </div>
+            <div id="res-zone-body"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>All TXT &amp; SRV Records</h3>
+            </div>
+            <div id="res-txt-body"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Domain Registration (RDAP)</h3>
+            </div>
+            <div id="res-rdap-body"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: CRON MONITORS -->
+    <section id="tab-monitors" class="tab-panel">
+      <div class="card">
+        <h3>Add Scheduled Cron Monitor</h3>
+        <form id="monitor-form" class="inspect-form">
+          <div class="field-group grow">
+            <label for="mon-target">Website or Domain</label>
+            <input id="mon-target" type="text" placeholder="example.com" required />
+          </div>
+          <div class="field-group">
+            <label for="mon-preset">Schedule Preset</label>
+            <select id="mon-preset">
+              <option value="*/5 * * * *">Every 5 minutes (*/5 * * * *)</option>
+              <option value="*/10 * * * *" selected>Every 10 minutes (*/10 * * * *)</option>
+              <option value="*/15 * * * *">Every 15 minutes (*/15 * * * *)</option>
+              <option value="*/30 * * * *">Every 30 minutes (*/30 * * * *)</option>
+              <option value="0 * * * *">Hourly (0 * * * *)</option>
+              <option value="0 9 * * *">Daily at 09:00 (0 9 * * *)</option>
+              <option value="0 0 * * 1">Weekly on Monday (0 0 * * 1)</option>
+              <option value="custom">Custom expression…</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="mon-cron">Cron Expression</label>
+            <input id="mon-cron" type="text" value="*/10 * * * *" required />
+          </div>
+          <div class="field-group selector-field">
+            <label for="mon-dkim">DKIM Selector</label>
+            <input id="mon-dkim" type="text" placeholder="optional" />
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn primary">Create Monitor</button>
+          </div>
+        </form>
+        <div id="mon-cron-preview" class="muted small-note"></div>
+        <div id="monitor-error" class="alert error hidden"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Active &amp; Paused Monitors</h3>
+          <button type="button" class="btn small secondary" id="refresh-monitors-btn">Refresh</button>
+        </div>
+        <div id="monitors-list" class="monitors-list">
+          <p class="muted">No monitors configured yet. Add one above to run automated checks on a cron schedule.</p>
+        </div>
+      </div>
+
+      <div id="history-drawer" class="card hidden">
+        <div class="card-header">
+          <h3 id="history-title">Check History &amp; DNS Diffs</h3>
+          <button type="button" class="btn small secondary" id="close-history-btn">Close</button>
+        </div>
+        <div id="history-body"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CRON GUIDE & LOGS -->
+    <section id="tab-cron-guide" class="tab-panel">
+      <div class="grid two-col">
+        <div class="card">
+          <h3>What is a Cron Job &amp; How Does This App Use It?</h3>
+          <p>
+            A <strong>cron job</strong> is a time-based scheduled task that runs automatically at recurring intervals without manual intervention.
+            It uses a 5-field <strong>cron expression</strong> to define when a check runs:
+          </p>
+          <pre class="code-block">┌───────────── minute (0 - 59)
+│ ┌───────────── hour (0 - 23)
+│ │ ┌───────────── day of month (1 - 31)
+│ │ │ ┌───────────── month (1 - 12 or jan-dec)
+│ │ │ │ ┌───────────── day of week (0 - 6 or sun-sat)
+* * * * *</pre>
+          <ul class="clean-list">
+            <li><code>*/5 * * * *</code> — Run every 5 minutes (uptime monitoring)</li>
+            <li><code>0 * * * *</code> — Run at minute 0 of every hour</li>
+            <li><code>0 9 * * 1-5</code> — Run at 09:00 Monday through Friday</li>
+            <li><code>0 0 * * *</code> — Run once daily at midnight (DNS audit)</li>
+          </ul>
+          <p class="muted">
+            Inside this app, <code>CronScheduler</code> checks all enabled monitors every minute while the server is running,
+            probes website reachability &amp; DNS records, saves snapshots to SQLite, and records any DNS or uptime changes.
+          </p>
+        </div>
+
+        <div class="card">
+          <h3>Interactive Cron Expression Tester</h3>
+          <div class="field-group">
+            <label for="cron-test-input">Test any 5-field expression or preset (e.g. <code>@hourly</code>, <code>*/10 9-17 * * 1-5</code>)</label>
+            <div class="inline-row">
+              <input id="cron-test-input" type="text" value="*/10 * * * *" />
+              <button type="button" class="btn primary" id="cron-test-btn">Validate</button>
+            </div>
+          </div>
+          <div id="cron-test-output" class="cron-output"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Recent Cron Execution Logs</h3>
+          <button type="button" class="btn small secondary" id="refresh-logs-btn">Refresh Logs</button>
+        </div>
+        <div id="cron-logs-body"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
