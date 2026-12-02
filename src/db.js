@@ -2,11 +2,16 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-const require = createRequire(import.meta.url);
+const sqliteModuleName = `node:${'sqlite'}`;
 
 function loadSqliteClass() {
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return null;
+  }
   try {
-    const mod = require('node:sqlite');
+    if (!import.meta?.url) return null;
+    const req = createRequire(import.meta.url);
+    const mod = req(sqliteModuleName);
     return mod?.DatabaseSync || null;
   } catch {
     return null;

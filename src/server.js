@@ -6,8 +6,8 @@ import { diffInspections, inspectTarget, normalizeTarget } from './checker.js';
 import { CronScheduler, describeCron, getNextRun, getNextRuns, parseCron } from './cron.js';
 import { createDatabase } from './db.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename = import.meta?.url ? fileURLToPath(import.meta.url) : '';
+const __dirname = __filename ? path.dirname(__filename) : process.cwd();
 const candidatePublicDirs = [
   path.resolve(__dirname, '..', 'public'),
   path.resolve(process.cwd(), 'public'),
@@ -419,7 +419,7 @@ export function createApp({
   };
 }
 
-const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === __filename;
+const isDirectRun = Boolean(__filename && process.argv?.[1] && path.resolve(process.argv[1]) === __filename);
 if (isDirectRun) {
   const port = Number(process.env.PORT || 3000);
   const app = createApp({ enableScheduler: true });
